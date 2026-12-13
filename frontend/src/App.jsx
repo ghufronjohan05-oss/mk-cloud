@@ -1,144 +1,238 @@
+
 import { useEffect, useState } from 'react'
+import api from './services/api'
 import './App.css'
 
-const API_URL = 'https://mk-cloud-production-c42ddda7.up.railway.app/tasks'
-
 function App() {
-  const [tasks, setTasks] = useState([])
+  const [servers, setServers] = useState([])
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [status, setStatus] = useState('Running')
+  const [editId, setEditId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const fetchTasks = async () => {
+  const fetchServers = async () => {
     try {
       setError('')
-      const response = await fetch(API_URL)
-      if (!response.ok) throw new Error('Gagal mengambil data')
-      const data = await response.json()
-      setTasks(data)
+      const response = await api.get('/servers')
+      setServers(response.data)
     } catch (err) {
-      setError(err.message)
+      setError('Gagal mengambil data server. Periksa koneksi API.')
+      console.error(err)
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    fetchTasks()
+    fetchServers()
   }, [])
 
-  const addTask = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!title.trim()) return
+
+    if (!title.trim()) {
+      alert('Nama server harus diisi!')
+      return
+    }
+
+    const data = { title, description, status }
 
     try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, description, completed: false }),
-      })
-
-      if (!response.ok) throw new Error('Gagal menambahkan task')
+      if (editId) {
+        await api.put(`/servers/${editId}`, data)
+      } else {
+        await api.post('/servers', data)
+      }
 
       setTitle('')
       setDescription('')
-      fetchTasks()
+      setStatus('Running')
+      setEditId(null)
+      fetchServers()
     } catch (err) {
-      setError(err.message)
+      alert('Gagal menyimpan data server.')
+      console.error(err)
     }
   }
 
-  const toggleTask = async (task) => {
-    try {
-      const response = await fetch(`${API_URL}/${task.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ completed: !task.completed }),
-      })
+  const handleEdit = (server) => {
+    setEditId(server.id)
+    setTitle(server.title)
+    setDescription(server.description || '')
+    setStatus(server.status)
+  }
 
-      if (!response.ok) throw new Error('Gagal memperbarui task')
-      fetchTasks()
+  const handleDelete = async (id) => {
+    if (!window.confirm('Yakin ingin menghapus server ini?')) return
+
+    try {
+      await api.delete(`/servers/${id}`)
+      fetchServers()
     } catch (err) {
-      setError(err.message)
+      alert('Gagal menghapus data server.')
+      console.error(err)
     }
   }
 
-  const deleteTask = async (id) => {
-    if (!window.confirm('Yakin ingin menghapus task ini?')) return
-
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'DELETE',
-      })
-
-      if (!response.ok) throw new Error('Gagal menghapus task')
-      fetchTasks()
-    } catch (err) {
-      setError(err.message)
-    }
+  const counts = {
+    total: servers.length,
+    running: servers.filter(s => s.status === 'Running').length,
+    stopped: servers.filter(s => s.status === 'Stopped').length,
+    maintenance: servers.filter(s => s.status === 'Maintenance').length,
   }
 
   return (
-    <main className="container">
-      <header className="header">
-        <h1>Task Management</h1>
-        <p>Kelola aktivitas dan tugasmu dengan mudah.</p>
+    <div className="dashboard">
+      <header className="top-header">
+        <h2>IoT Server Monitoring Dashboard</h2>
       </header>
 
-      <section className="form-card">
-        <h2>Tambah Task Baru</h2>
-        <form onSubmit={addTask}>
-          <input
-            type="text"
-            placeholder="Judul task"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
-          <textarea
-            placeholder="Deskripsi task"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-          <button type="submit">+ Tambah Task</button>
-        </form>
-      </section>
+      <div className="dashboard-layout">
+        <aside className="sidebar">
+          <h3>Menu</h3>
+          <a className="active" href="#dashboard">Dashboard</a>
+          <a href="#server-list">Servers</a>
+          <a href="#add-server">Add Server</a>
+        </aside>
 
-      <section className="task-section">
-        <h2>Daftar Task ({tasks.length})</h2>
+        <main className="main-content" id="dashboard">
+          <h1>Dashboard Management Server</h1>
 
-        {error && <p className="error">{error}</p>}
-        {loading && <p>Memuat data...</p>}
-
-        {!loading && !error && tasks.length === 0 && (
-          <p>Belum ada task.</p>
-        )}
-
-        {tasks.map((task) => (
-          <article className="task-card" key={task.id}>
-            <div>
-              <h3 className={task.completed ? 'completed' : ''}>
-                {task.title}
-              </h3>
-              <p>{task.description || 'Tidak ada deskripsi'}</p>
-              <span className={task.completed ? 'status done' : 'status'}>
-                {task.completed ? 'Selesai' : 'Belum selesai'}
-              </span>
+          <section className="stats-grid">
+            <div className="stat-card">
+              <h3>Total Server</h3>
+              <p>{counts.total}</p>
             </div>
-
-            <div className="actions">
-              <button onClick={() => toggleTask(task)}>
-                {task.completed ? 'Batalkan' : 'Selesaikan'}
-              </button>
-              <button className="delete" onClick={() => deleteTask(task.id)}>
-                Hapus
-              </button>
+            <div className="stat-card running">
+              <h3>Running</h3>
+              <p>{counts.running}</p>
             </div>
-          </article>
-        ))}
-      </section>
-    </main>
+            <div className="stat-card stopped">
+              <h3>Stopped</h3>
+              <p>{counts.stopped}</p>
+            </div>
+            <div className="stat-card maintenance">
+              <h3>Maintenance</h3>
+              <p>{counts.maintenance}</p>
+            </div>
+          </section>
+
+          <section className="panel" id="add-server">
+            <h2>{editId ? 'Edit Server' : 'Tambah Task'}</h2>
+
+            <form onSubmit={handleSubmit} className="server-form">
+              <label>Title</label>
+              <input
+                type="text"
+                placeholder="Masukkan nama server"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+
+              <label>Description</label>
+              <textarea
+                placeholder="Masukkan deskripsi server"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+
+              <label>Status</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                <option value="Running">Running</option>
+                <option value="Stopped">Stopped</option>
+                <option value="Maintenance">Maintenance</option>
+              </select>
+
+              <div className="form-actions">
+                <button type="submit" className="save-button">
+                  {editId ? 'Update' : 'Save'}
+                </button>
+
+                {editId && (
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    onClick={() => {
+                      setEditId(null)
+                      setTitle('')
+                      setDescription('')
+                      setStatus('Running')
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+
+          <section className="panel" id="server-list">
+            <h2>Task List</h2>
+
+            {error && <p className="error-message">{error}</p>}
+
+            {loading ? (
+              <p>Memuat data server...</p>
+            ) : (
+              <div className="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Title</th>
+                      <th>Description</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {servers.length === 0 ? (
+                      <tr>
+                        <td colSpan="5" className="empty-message">
+                          Belum ada data server.
+                        </td>
+                      </tr>
+                    ) : (
+                      servers.map((server) => (
+                        <tr key={server.id}>
+                          <td>{server.id}</td>
+                          <td>{server.title}</td>
+                          <td>{server.description || '-'}</td>
+                          <td>
+                            <span className={`status ${server.status.toLowerCase()}`}>
+                              {server.status}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              className="edit-button"
+                              onClick={() => handleEdit(server)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="delete-button"
+                              onClick={() => handleDelete(server.id)}
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
+    </div>
   )
 }
 
